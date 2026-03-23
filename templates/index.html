@@ -1,0 +1,1517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Network Diagnostics</title>
+<style>
+  :root {
+    --bg: #0f0f1a;
+    --card: #1a1a2e;
+    --card-border: #2a2a45;
+    --accent: #00d4aa;
+    --text: #e0e0f0;
+    --dim: #8888aa;
+    --good: #00e676;
+    --ok: #00d4aa;
+    --warn: #ffb800;
+    --bad: #ff4545;
+    --dead: #ff1744;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+
+  /* ── Header ─────────────────────────────────── */
+  .header {
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    border-bottom: 1px solid var(--card-border);
+    padding: 16px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .header h1 { font-size: 20px; color: var(--accent); font-weight: 600; }
+  .header .sub { color: var(--dim); font-size: 12px; margin-top: 2px; }
+
+  /* ── WARP badge ─────────────────────────────── */
+  .warp-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .warp-badge.on { background: rgba(0,212,170,0.15); color: var(--accent); border: 1px solid var(--accent); }
+  .warp-badge.off { background: rgba(136,136,170,0.15); color: var(--dim); border: 1px solid var(--card-border); }
+  .warp-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .warp-badge.on .warp-dot { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+  .warp-badge.off .warp-dot { background: var(--dim); }
+
+  /* ── Controls ───────────────────────────────── */
+  .controls {
+    padding: 20px 32px;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .controls input {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    color: var(--text);
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .controls input:focus { border-color: var(--accent); }
+  .controls input.host { width: 320px; }
+  .controls input.port { width: 100px; }
+
+  .btn {
+    padding: 10px 24px;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .btn-start { background: var(--accent); color: #0f0f1a; }
+  .btn-start:hover { background: #00eabb; transform: translateY(-1px); }
+  .btn-stop { background: var(--bad); color: white; }
+  .btn-stop:hover { background: #ff6060; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  .phase {
+    color: var(--dim);
+    font-size: 13px;
+    margin-left: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .spinner {
+    width: 14px; height: 14px;
+    border: 2px solid var(--card-border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Main layout ────────────────────────────── */
+  .main { padding: 0 32px 32px; display: flex; flex-direction: column; gap: 20px; }
+
+  /* ── KPI row ────────────────────────────────── */
+  .kpi-row { display: flex; gap: 16px; flex-wrap: wrap; }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 16px 20px;
+    flex: 1;
+    min-width: 160px;
+  }
+  .kpi .label { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--dim); margin-bottom: 6px; }
+  .kpi .value { font-size: 28px; font-weight: 700; }
+  .kpi .sub { font-size: 11px; color: var(--dim); margin-top: 4px; }
+  .kpi .value.good { color: var(--good); }
+  .kpi .value.ok { color: var(--ok); }
+  .kpi .value.warn { color: var(--warn); }
+  .kpi .value.bad { color: var(--bad); }
+
+  /* ── Topology ───────────────────────────────── */
+  .topology-card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 24px;
+    overflow-x: auto;
+  }
+  .topology-card h2 { font-size: 14px; color: var(--accent); margin-bottom: 16px; font-weight: 600; }
+
+  .topo-container {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    padding: 20px 0;
+    min-height: 120px;
+    overflow-x: auto;
+  }
+
+  .topo-node {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 80px;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .topo-node .icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    border: 2px solid var(--card-border);
+    background: var(--bg);
+    position: relative;
+    z-index: 1;
+  }
+  .topo-node .icon.cf { border-color: #f48120; background: rgba(244,129,32,0.1); }
+  .topo-node .icon.dest { border-color: var(--accent); background: rgba(0,212,170,0.1); }
+  .topo-node .icon.pc { border-color: #6c7ce8; background: rgba(108,124,232,0.1); }
+  .topo-node .icon.dead { border-color: var(--dead); background: rgba(255,23,68,0.1); }
+  .topo-node .icon.good { border-color: var(--good); }
+  .topo-node .icon.warn { border-color: var(--warn); }
+  .topo-node .icon.bad { border-color: var(--bad); }
+
+  .topo-node .node-label {
+    font-size: 10px;
+    color: var(--dim);
+    margin-top: 8px;
+    text-align: center;
+    max-width: 100px;
+    word-break: break-all;
+  }
+  .topo-node .node-ip {
+    font-size: 9px;
+    color: var(--dim);
+    opacity: 0.6;
+  }
+
+  .topo-edge {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 60px;
+    flex-shrink: 0;
+  }
+  .topo-edge .edge-line {
+    width: 100%;
+    height: 2px;
+    background: var(--card-border);
+    position: relative;
+  }
+  .topo-edge .edge-line.good { background: var(--good); box-shadow: 0 0 4px rgba(0,230,118,0.3); }
+  .topo-edge .edge-line.ok { background: var(--ok); }
+  .topo-edge .edge-line.warn { background: var(--warn); }
+  .topo-edge .edge-line.bad { background: var(--bad); box-shadow: 0 0 4px rgba(255,69,69,0.3); }
+  .topo-edge .edge-line.dead { background: var(--dead); background: repeating-linear-gradient(90deg, var(--dead) 0, var(--dead) 6px, transparent 6px, transparent 12px); }
+
+  .topo-edge .edge-label {
+    font-size: 10px;
+    font-weight: 600;
+    margin-bottom: 4px;
+    white-space: nowrap;
+  }
+  .topo-edge .edge-label.good { color: var(--good); }
+  .topo-edge .edge-label.ok { color: var(--ok); }
+  .topo-edge .edge-label.warn { color: var(--warn); }
+  .topo-edge .edge-label.bad { color: var(--bad); }
+  .topo-edge .edge-label.dead { color: var(--dead); }
+
+  /* ── Segments panel ─────────────────────────── */
+  .segments-row { display: flex; gap: 16px; flex-wrap: wrap; }
+
+  .segment-card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 20px;
+    flex: 1;
+    min-width: 280px;
+  }
+  .segment-card h2 { font-size: 14px; color: var(--accent); margin-bottom: 16px; font-weight: 600; }
+
+  .seg-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(42,42,69,0.5);
+  }
+  .seg-item:last-child { border-bottom: none; }
+  .seg-label { font-size: 13px; }
+  .seg-label .seg-path { font-size: 10px; color: var(--dim); display: block; margin-top: 2px; }
+  .seg-value { font-size: 16px; font-weight: 700; text-align: right; }
+  .seg-bar {
+    width: 80px;
+    height: 6px;
+    background: var(--bg);
+    border-radius: 3px;
+    overflow: hidden;
+    margin-top: 4px;
+  }
+  .seg-bar-fill { height: 100%; border-radius: 3px; transition: width 0.3s; }
+
+  /* ── Hop table ──────────────────────────────── */
+  .hop-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .hop-table th {
+    text-align: left;
+    padding: 10px 12px;
+    color: var(--dim);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    border-bottom: 1px solid var(--card-border);
+  }
+  .hop-table td {
+    padding: 8px 12px;
+    border-bottom: 1px solid rgba(42,42,69,0.3);
+  }
+  .hop-table tr.cf-row { background: rgba(244,129,32,0.05); }
+  .hop-table tr.dead-row { background: rgba(255,23,68,0.05); }
+  .hop-table tr.dest-row { background: rgba(0,212,170,0.05); }
+
+  /* ── RTT Chart ──────────────────────────────── */
+  .chart-card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .chart-card h2 { font-size: 14px; color: var(--accent); margin-bottom: 12px; font-weight: 600; }
+  .chart-canvas { width: 100%; height: 160px; }
+
+  /* ── Empty state ────────────────────────────── */
+  .empty-state {
+    text-align: center;
+    padding: 80px 20px;
+    color: var(--dim);
+  }
+  .empty-state .icon { font-size: 48px; margin-bottom: 16px; opacity: 0.3; }
+  .empty-state p { font-size: 14px; }
+
+  /* ── Tooltips ───────────────────────────────── */
+  .tip {
+    position: relative;
+    cursor: help;
+  }
+  .tip::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: #16213e;
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.5;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--card-border);
+    white-space: normal;
+    width: max-content;
+    max-width: 280px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+    z-index: 100;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+  }
+  .tip:hover::after { opacity: 1; }
+  /* Arrow */
+  .tip::before {
+    content: '';
+    position: absolute;
+    bottom: calc(100% + 2px);
+    left: 50%;
+    transform: translateX(-50%);
+    border: 6px solid transparent;
+    border-top-color: var(--card-border);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+    z-index: 101;
+  }
+  .tip:hover::before { opacity: 1; }
+  /* Tooltip below (for elements near top of page) */
+  .tip-down::after {
+    bottom: auto;
+    top: calc(100% + 8px);
+  }
+  .tip-down::before {
+    bottom: auto;
+    top: calc(100% + 2px);
+    border-top-color: transparent;
+    border-bottom-color: var(--card-border);
+  }
+  /* Info icon for tooltips */
+  .tip-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1px solid var(--dim);
+    color: var(--dim);
+    font-size: 9px;
+    font-weight: 700;
+    margin-left: 4px;
+    vertical-align: middle;
+    flex-shrink: 0;
+  }
+
+  /* ── Interpret button ───────────────────────── */
+  .btn-interpret {
+    background: linear-gradient(135deg, #6c5ce7, #a855f7);
+    color: white;
+    padding: 10px 20px;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn-interpret:hover { background: linear-gradient(135deg, #7c6cf7, #b865ff); transform: translateY(-1px); }
+  .btn-interpret:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  /* ── Interpretation panel ───────────────────── */
+  .interpret-card {
+    background: var(--card);
+    border: 1px solid #6c5ce7;
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .interpret-card h2 { font-size: 14px; color: #a855f7; margin-bottom: 12px; font-weight: 600; }
+  .interpret-content {
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--text);
+  }
+  .interpret-content ul { padding-left: 18px; margin: 8px 0; }
+  .interpret-content li { margin-bottom: 4px; }
+  .interpret-content strong { color: var(--accent); }
+
+  /* ── API key popover ────────────────────────── */
+  .modal-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.6);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 1000;
+  }
+  .modal {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 16px;
+    padding: 28px;
+    max-width: 480px;
+    width: 90%;
+  }
+  .modal h3 { color: #a855f7; margin-bottom: 12px; font-size: 16px; }
+  .modal p { color: var(--dim); font-size: 13px; margin-bottom: 16px; }
+  .modal input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--card-border);
+    color: var(--text);
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-family: monospace;
+    outline: none;
+    margin-bottom: 16px;
+  }
+  .modal input:focus { border-color: #a855f7; }
+  .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+
+  /* ── Methodology button ─────────────────────── */
+  .btn-method {
+    background: transparent;
+    color: var(--dim);
+    border: 1px solid var(--card-border);
+    font-size: 13px;
+  }
+  .btn-method:hover { color: var(--text); border-color: var(--dim); background: rgba(255,255,255,0.03); }
+  .btn-readme {
+    background: transparent;
+    color: var(--dim);
+    border: 1px solid var(--card-border);
+    font-size: 13px;
+  }
+  .btn-readme:hover { color: var(--text); border-color: var(--dim); background: rgba(255,255,255,0.03); }
+  .btn-export {
+    background: transparent;
+    color: var(--dim);
+    border: 1px solid var(--card-border);
+    font-size: 13px;
+  }
+  .btn-export:hover { color: var(--text); border-color: var(--dim); background: rgba(255,255,255,0.03); }
+
+  /* ── Read Me modal content ───────────────────── */
+  .readme-content h4 { color: var(--accent); margin: 16px 0 6px; font-size: 13px; }
+  .readme-content h4:first-child { margin-top: 0; }
+  .readme-content p { color: var(--text); font-size: 12px; line-height: 1.7; margin: 0 0 8px; }
+  .readme-content code {
+    background: rgba(0,212,170,0.1);
+    color: var(--accent);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+  }
+  .readme-content pre {
+    background: var(--bg);
+    border: 1px solid var(--card-border);
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-size: 12px;
+    line-height: 1.6;
+    overflow-x: auto;
+    margin: 8px 0 12px;
+    color: var(--text);
+  }
+  .readme-content pre code { background: none; padding: 0; }
+  .readme-content ul { margin: 4px 0 12px 20px; font-size: 12px; line-height: 1.8; color: var(--text); }
+  .readme-content .note {
+    background: rgba(255,184,0,0.08);
+    border-left: 3px solid var(--warn);
+    padding: 10px 14px;
+    border-radius: 0 8px 8px 0;
+    font-size: 12px;
+    color: var(--text);
+    margin: 8px 0 12px;
+  }
+
+  /* ── Methodology modal content ──────────────── */
+  .method-content h4 { color: var(--accent); margin: 16px 0 6px; font-size: 13px; }
+  .method-content h4:first-child { margin-top: 0; }
+  .method-content p { color: var(--text); font-size: 12px; line-height: 1.7; margin: 0 0 8px; }
+  .method-content .step {
+    display: flex; gap: 12px; align-items: flex-start;
+    padding: 10px 0; border-bottom: 1px solid rgba(42,42,69,0.4);
+  }
+  .method-content .step:last-child { border-bottom: none; }
+  .method-content .step-num {
+    min-width: 28px; height: 28px;
+    background: rgba(0,212,170,0.1); border: 1px solid var(--accent);
+    border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; color: var(--accent); flex-shrink: 0;
+  }
+  .method-content .step-body { flex: 1; }
+  .method-content .step-title { font-weight: 600; font-size: 13px; color: var(--text); }
+  .method-content .step-desc { font-size: 11px; color: var(--dim); margin-top: 2px; line-height: 1.5; }
+  .method-content .metric-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px;
+  }
+  .method-content .metric-item {
+    background: var(--bg); border-radius: 8px; padding: 10px;
+  }
+  .method-content .metric-item .m-label { font-size: 10px; text-transform: uppercase; color: var(--dim); letter-spacing: 0.5px; }
+  .method-content .metric-item .m-desc { font-size: 11px; color: var(--text); margin-top: 3px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>Network Diagnostics</h1>
+    <div class="sub">Latency, jitter, and path analysis with Cloudflare WARP awareness</div>
+  </div>
+  <div id="warpBadge" class="warp-badge off">
+    <span class="warp-dot"></span>
+    <span id="warpText">WARP: Checking...</span>
+  </div>
+</div>
+
+<div class="controls">
+  <input type="text" class="host" id="hostInput" placeholder="Host (e.g. ai.rain.network)" value="">
+  <input type="text" class="port" id="portInput" placeholder="Port" value="443">
+  <button class="btn btn-start" id="startBtn" onclick="startScan()">Start Scan</button>
+  <button class="btn btn-stop" id="stopBtn" onclick="stopScan()" style="display:none">Stop</button>
+  <button class="btn-interpret" id="interpretBtn" onclick="requestInterpret()" style="display:none">&#9733; Interpret with AI</button>
+  <button class="btn btn-export" id="exportBtn" onclick="exportCSV()" style="display:none">&#8681; Download CSV</button>
+  <button class="btn btn-export" id="reportBtn" onclick="exportReport()" style="display:none">&#8681; Download Report</button>
+  <button class="btn btn-method" onclick="showMethodology()">&#9432; Methodology</button>
+  <button class="btn btn-readme" onclick="showReadme()">&#9776; Read Me</button>
+  <span class="phase" id="phaseText"></span>
+</div>
+
+<div class="main" id="mainContent">
+  <div class="empty-state" id="emptyState">
+    <div class="icon">&#9881;</div>
+    <p>Enter a host and port above, then click <strong>Start Scan</strong> to begin diagnostics.</p>
+  </div>
+</div>
+
+<!-- API Key Modal -->
+<div class="modal-overlay" id="apiKeyModal" style="display:none" onclick="if(event.target===this)closeApiKeyModal()">
+  <div class="modal">
+    <h3>&#9733; Claude API Key</h3>
+    <p>Enter your Anthropic API key to get AI-powered interpretation of the network diagnostics. The key is only stored in your browser session and sent directly to the Anthropic API.</p>
+    <input type="password" id="apiKeyInput" placeholder="sk-ant-api03-..." onkeydown="if(event.key==='Enter')submitInterpret()" />
+    <div class="modal-actions">
+      <button class="btn btn-stop" onclick="closeApiKeyModal()">Cancel</button>
+      <button class="btn-interpret" onclick="submitInterpret()">Interpret</button>
+    </div>
+  </div>
+</div>
+
+<!-- Interpretation Results Modal -->
+<div class="modal-overlay" id="interpretModal" style="display:none" onclick="if(event.target===this)closeInterpretModal()">
+  <div class="modal" style="max-width:640px;max-height:80vh;display:flex;flex-direction:column">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h3 style="color:#a855f7;margin:0">&#9733; AI Interpretation</h3>
+      <button onclick="closeInterpretModal()" style="background:none;border:none;color:var(--dim);font-size:20px;cursor:pointer;padding:4px 8px">&times;</button>
+    </div>
+    <div id="interpretContent" class="interpret-content" style="overflow-y:auto;flex:1"></div>
+    <div class="modal-actions" style="margin-top:16px;border-top:1px solid var(--card-border);padding-top:12px">
+      <button class="btn-interpret" onclick="requestInterpret()" style="font-size:12px;padding:8px 16px">&#8635; Re-interpret</button>
+      <button class="btn btn-stop" onclick="closeInterpretModal()" style="font-size:12px;padding:8px 16px">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Methodology Modal -->
+<div class="modal-overlay" id="methodModal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+  <div class="modal" style="max-width:660px;max-height:85vh;display:flex;flex-direction:column">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+      <h3 style="color:var(--accent);margin:0">&#9432; Testing Methodology</h3>
+      <button onclick="document.getElementById('methodModal').style.display='none'" style="background:none;border:none;color:var(--dim);font-size:20px;cursor:pointer;padding:4px 8px">&times;</button>
+    </div>
+    <p style="color:var(--dim);font-size:11px;margin-bottom:14px">How this tool measures connectivity, latency, and path quality</p>
+    <div class="method-content" style="overflow-y:auto;flex:1">
+
+      <h4>Test Sequence</h4>
+
+      <div class="step">
+        <div class="step-num">1</div>
+        <div class="step-body">
+          <div class="step-title">Cloudflare WARP Detection</div>
+          <div class="step-desc">Queries <code>https://1.1.1.1/cdn-cgi/trace</code> to determine if CF WARP is active, the WARP mode (on/plus/off), the nearest CF PoP colo code (e.g. CPT, JNB), and the gateway status. This tells us whether traffic is routed through the Cloudflare network.</div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">2</div>
+        <div class="step-body">
+          <div class="step-title">DNS Resolution</div>
+          <div class="step-desc">Resolves the target hostname to an IP address using the system's DNS resolver. For Cloudflare Tunnel destinations, this typically returns a private IP (e.g. 10.x.x.x, 100.x.x.x) routed through the tunnel.</div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">3</div>
+        <div class="step-body">
+          <div class="step-title">Traceroute (Path Discovery)</div>
+          <div class="step-desc">Runs the system's <code>traceroute</code> (Unix/macOS) or <code>tracert</code> (Windows) with UDP probes to map each network hop between your PC and the destination. Each hop's IP is checked against known Cloudflare IP ranges (104.16.0.0/13, 172.64.0.0/13, 162.158.0.0/15, etc.) to identify the CF PoP entry point. Reverse DNS is attempted on each hop. Trailing timeouts are trimmed (common for CF Tunnel destinations where hops beyond the PoP are encapsulated).</div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">4</div>
+        <div class="step-body">
+          <div class="step-title">Continuous TCP Ping (Destination)</div>
+          <div class="step-desc">Every 2 seconds, opens a TCP socket connection to the target host:port, measures the time from SYN to SYN-ACK (TCP handshake RTT), then closes. This is a pure Python socket operation — no external tools or root/admin privileges required. Works cross-platform on Windows, Linux, and macOS. Measures: RTT, jitter (absolute difference between consecutive RTTs), and availability (connection success rate).</div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">5</div>
+        <div class="step-body">
+          <div class="step-title">Continuous TCP Ping (CF Edge)</div>
+          <div class="step-desc">If a Cloudflare hop was detected in the traceroute, the tool simultaneously pings <code>1.1.1.1:443</code> (Cloudflare's anycast edge) every 2 seconds using the same TCP socket method. This provides a baseline measurement of the PC-to-CF-PoP latency, allowing the tool to calculate how much additional latency the CF Tunnel adds on top.</div>
+        </div>
+      </div>
+
+      <h4>Metrics Calculated</h4>
+
+      <div class="metric-grid">
+        <div class="metric-item">
+          <div class="m-label">RTT (Round Trip Time)</div>
+          <div class="m-desc">Time for TCP SYN → SYN-ACK. Shown as current, average, min, max, p95, p99 over a rolling 60-probe window.</div>
+        </div>
+        <div class="metric-item">
+          <div class="m-label">Jitter (RFC 3550 EWMA)</div>
+          <div class="m-desc">Smoothed using exponentially weighted moving average: <code>J = J + (|D| - J) / 16</code>. Provides a stable representation of latency variation rather than raw spikes. Lower values indicate a more stable path.</div>
+        </div>
+        <div class="metric-item">
+          <div class="m-label">Packet Loss</div>
+          <div class="m-desc">Percentage of TCP connection attempts that fail (timeout or refused) over the rolling window.</div>
+        </div>
+        <div class="metric-item">
+          <div class="m-label">Availability</div>
+          <div class="m-desc">Percentage of successful TCP connections. 100% = all probes connected. Below 99% indicates reliability concerns.</div>
+        </div>
+      </div>
+
+      <h4>Path Segment Analysis</h4>
+      <p>When a Cloudflare hop is detected, the path is broken into segments:</p>
+      <div class="metric-grid">
+        <div class="metric-item">
+          <div class="m-label">PC &rarr; CF PoP</div>
+          <div class="m-desc"><strong>Directly measured</strong> by TCP pinging 1.1.1.1:443 (Cloudflare anycast). Represents your local network + ISP path to the nearest CF edge. Includes both latency and jitter.</div>
+        </div>
+        <div class="metric-item">
+          <div class="m-label">PC &rarr; Destination</div>
+          <div class="m-desc"><strong>Directly measured</strong> by TCP handshake to the target host:port. This is the true end-to-end latency and jitter from your PC to the destination.</div>
+        </div>
+        <div class="metric-item">
+          <div class="m-label">CF PoP &rarr; Destination (est.)</div>
+          <div class="m-desc"><strong>Estimated</strong> as <code>PC→Dest RTT</code> minus <code>PC→PoP RTT</code>. This is an approximation of the tunnel/relay overhead — not a direct measurement from the PoP. Jitter is not shown for this segment because subtracting jitter from two independent paths is not mathematically valid.</div>
+        </div>
+      </div>
+
+      <h4>Latency Thresholds</h4>
+      <div class="metric-grid">
+        <div class="metric-item" style="border-left:3px solid var(--good)">
+          <div class="m-label" style="color:var(--good)">Good (&lt; 50ms)</div>
+          <div class="m-desc">Excellent connectivity. Typical for same-city or same-region paths.</div>
+        </div>
+        <div class="metric-item" style="border-left:3px solid var(--ok)">
+          <div class="m-label" style="color:var(--ok)">OK (50 - 150ms)</div>
+          <div class="m-desc">Acceptable for most applications. Expected for inter-city paths (e.g. CPT &rarr; JNB).</div>
+        </div>
+        <div class="metric-item" style="border-left:3px solid var(--warn)">
+          <div class="m-label" style="color:var(--warn)">Elevated (150 - 300ms)</div>
+          <div class="m-desc">May impact real-time applications. Could indicate congestion or suboptimal routing.</div>
+        </div>
+        <div class="metric-item" style="border-left:3px solid var(--bad)">
+          <div class="m-label" style="color:var(--bad)">High (&gt; 300ms)</div>
+          <div class="m-desc">Significant latency. Likely indicates routing issues, overloaded tunnel connectors, or distant PoPs.</div>
+        </div>
+      </div>
+
+      <h4>Limitations</h4>
+      <p>
+        &bull; RTT is measured at the application layer (TCP socket), so it includes OS scheduling overhead (~1-3ms). It is not identical to ICMP ping.<br>
+        &bull; Traceroute uses UDP probes without root/admin, which some firewalls may block. Running with <code>sudo</code> enables ICMP mode for better hop coverage.<br>
+        &bull; The CF PoP RTT uses 1.1.1.1 anycast, which routes to the nearest PoP — this may differ slightly from the actual tunnel PoP.<br>
+        &bull; CF Tunnel destinations show only 1 traceroute hop (the CF edge) since all subsequent hops are encapsulated inside the tunnel.<br>
+        &bull; The "CF PoP → Destination (est.)" segment is derived by subtraction, not directly measured. It lumps together tunnel encryption, relay, connector processing, and origin path latency.<br>
+        &bull; Jitter is not computed for the estimated segment because subtracting EWMA jitter from two independent measurement paths is not statistically valid.
+      </p>
+
+    </div>
+    <div class="modal-actions" style="margin-top:12px;border-top:1px solid var(--card-border);padding-top:12px">
+      <button class="btn btn-stop" onclick="document.getElementById('methodModal').style.display='none'" style="font-size:12px;padding:8px 16px">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Read Me Modal -->
+<div class="modal-overlay" id="readmeModal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+  <div class="modal" style="max-width:700px;max-height:85vh;display:flex;flex-direction:column">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+      <h3 style="color:var(--accent);margin:0">&#9776; Read Me</h3>
+      <button onclick="document.getElementById('readmeModal').style.display='none'" style="background:none;border:none;color:var(--dim);font-size:20px;cursor:pointer;padding:4px 8px">&times;</button>
+    </div>
+    <p style="color:var(--dim);font-size:11px;margin-bottom:14px">How to set up your environment and run the Network Diagnostics tool</p>
+    <div class="readme-content" style="overflow-y:auto;flex:1">
+
+      <h4>Prerequisites (Web Dashboard &mdash; app.py)</h4>
+      <ul>
+        <li><strong>Python 3.8+</strong> installed and available on your PATH (<code>python3 --version</code> to verify)</li>
+        <li><strong>pip</strong> (usually bundled with Python)</li>
+        <li>A modern web browser (Chrome, Edge, Firefox, Safari)</li>
+        <li><strong>traceroute</strong> (macOS/Linux) or <strong>tracert</strong> (Windows) &mdash; pre-installed on most systems (used for path discovery)</li>
+      </ul>
+      <p>RTT and jitter measurements in the web dashboard use Python's built-in <code>socket</code> module (TCP handshake timing) &mdash; no additional tools required.</p>
+
+      <h4>Prerequisites (CLI Monitor &mdash; netmon.py)</h4>
+      <p>The standalone CLI script <code>netmon.py</code> provides deeper analysis using external network tools. These must be installed separately:</p>
+      <ul>
+        <li><strong>mtr</strong> &mdash; combined traceroute + ping in TCP mode (path quality over time)</li>
+        <li><strong>hping3</strong> &mdash; TCP SYN probes for precise RTT measurement</li>
+        <li><strong>tcping</strong> &mdash; lightweight TCP ping for continuous latency and jitter monitoring</li>
+      </ul>
+      <div class="note">
+        <strong>Note:</strong> <code>netmon.py</code> requires <strong>sudo</strong> for hping3 and mtr TCP mode.<br>
+        Install on macOS: <code>brew install mtr hping tcping</code><br>
+        Install on Ubuntu/Debian: <code>sudo apt install mtr hping3 tcping</code>
+      </div>
+
+      <h4>1. Clone / Download the Project</h4>
+      <p>Place the project folder anywhere on your machine. The directory should contain at least:</p>
+      <pre><code>network-troubleshooting/
+  app.py
+  netmon.py
+  generate_report.py
+  run.py
+  requirements.txt
+  templates/
+    index.html</code></pre>
+
+      <h4>2. Launch the Tool</h4>
+      <p>Open a terminal, navigate to the project folder, and run:</p>
+      <pre><code>cd /path/to/network-troubleshooting
+python3 run.py</code></pre>
+      <p>The launcher will automatically:</p>
+      <ul>
+        <li>Create a Python virtual environment (<code>venv/</code>) if it doesn't exist</li>
+        <li>Install dependencies (<code>flask</code>, <code>requests</code>) into the venv</li>
+        <li>Start the web server on <strong>http://localhost:9999</strong></li>
+        <li>Open your default browser to the dashboard</li>
+      </ul>
+      <div class="note">
+        <strong>Note:</strong> On Windows, use <code>python run.py</code> or <code>py run.py</code> instead of <code>python3</code>.
+      </div>
+
+      <h4>3. Run the CLI Monitor (Optional)</h4>
+      <p>For advanced RTT and jitter analysis using mtr, hping3, and tcping:</p>
+      <pre><code>sudo python3 netmon.py host1:443 host2:80 --interval 2 --mtr-cycle 60</code></pre>
+      <p>Options:</p>
+      <ul>
+        <li><code>--interval</code> &mdash; seconds between tcping/hping3 probes (default: 1)</li>
+        <li><code>--mtr-cycle</code> &mdash; seconds between mtr reports (default: 30)</li>
+        <li><code>--no-hping3</code> / <code>--no-mtr</code> / <code>--no-tcping</code> &mdash; disable individual probes</li>
+        <li><code>--log-dir</code> &mdash; directory to save CSV logs (default: <code>logs/</code>)</li>
+      </ul>
+
+      <h4>4. Run a Diagnosis (Web Dashboard)</h4>
+      <ul>
+        <li>Enter a <strong>hostname</strong> (e.g. <code>ai.rain.network</code>) and <strong>port</strong> (default 443) in the input fields</li>
+        <li>Click <strong>Start Scan</strong> to begin diagnostics</li>
+        <li>The tool will detect Cloudflare WARP status, resolve DNS, run a traceroute, and begin continuous TCP ping monitoring</li>
+        <li>Watch real-time latency, jitter, and availability metrics update on the dashboard</li>
+        <li>Click <strong>Stop</strong> at any time to end the scan</li>
+      </ul>
+
+      <h4>5. Interpret Results</h4>
+      <p>After collecting data, click the <strong>Interpret with AI</strong> button to get an AI-generated analysis of connectivity quality, bottlenecks, and recommendations.</p>
+
+      <h4>6. Stopping the Server</h4>
+      <p>Press <strong>Ctrl+C</strong> in the terminal where <code>run.py</code> is running to shut down the server.</p>
+
+      <h4>Troubleshooting</h4>
+      <ul>
+        <li><strong>Port 9999 already in use:</strong> Another instance may be running. Stop it first or change the <code>PORT</code> variable in <code>run.py</code>.</li>
+        <li><strong>Traceroute shows all timeouts:</strong> Some firewalls block UDP probes. Run with <code>sudo python3 run.py</code> for ICMP mode (macOS/Linux).</li>
+        <li><strong>Permission denied:</strong> Ensure you have write access to the project folder (needed to create <code>venv/</code> and <code>logs/</code>).</li>
+        <li><strong>Dependencies fail to install:</strong> Check your internet connection and that <code>pip</code> is up to date: <code>python3 -m pip install --upgrade pip</code></li>
+      </ul>
+
+    </div>
+    <div class="modal-actions" style="margin-top:12px;border-top:1px solid var(--card-border);padding-top:12px">
+      <button class="btn btn-stop" onclick="document.getElementById('readmeModal').style.display='none'" style="font-size:12px;padding:8px 16px">Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let pollTimer = null;
+let chartData = [];
+let cfChartData = [];
+let jitterChartData = [];
+let cfJitterChartData = [];
+let savedApiKey = '';
+let interpretationHtml = '';
+
+function startScan() {
+  const host = document.getElementById('hostInput').value.trim();
+  const port = parseInt(document.getElementById('portInput').value.trim());
+  if (!host || !port) { alert('Enter host and port'); return; }
+
+  fetch('/api/scan', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({host, port}),
+  }).then(r => r.json()).then(() => {
+    document.getElementById('startBtn').style.display = 'none';
+    document.getElementById('stopBtn').style.display = '';
+    document.getElementById('emptyState').style.display = 'none';
+    chartData = [];
+    jitterChartData = [];
+    cfJitterChartData = [];
+    pollStatus();
+    pollTimer = setInterval(pollStatus, 2000);
+  });
+}
+
+function stopScan() {
+  fetch('/api/scan/stop', {method: 'POST'}).then(() => {
+    document.getElementById('startBtn').style.display = '';
+    document.getElementById('stopBtn').style.display = 'none';
+    if (pollTimer) clearInterval(pollTimer);
+    document.getElementById('phaseText').innerHTML = '<span style="color:var(--dim)">Stopped</span>';
+  });
+}
+
+function pollStatus() {
+  fetch('/api/scan/status').then(r => r.json()).then(renderState).catch(() => {});
+}
+
+function renderState(s) {
+  // Phase indicator
+  const phase = document.getElementById('phaseText');
+  if (s.running && s.phase !== 'idle') {
+    phase.innerHTML = `<div class="spinner"></div> ${s.phase}`;
+  } else if (!s.running && s.phase === 'stopped') {
+    phase.innerHTML = '<span style="color:var(--dim)">Stopped</span>';
+    if (pollTimer) clearInterval(pollTimer);
+    document.getElementById('startBtn').style.display = '';
+    document.getElementById('stopBtn').style.display = 'none';
+  }
+
+  // Show interpret and export buttons when we have data
+  if (s.summary && s.summary.total_probes > 0) {
+    document.getElementById('interpretBtn').style.display = '';
+    document.getElementById('exportBtn').style.display = '';
+    document.getElementById('reportBtn').style.display = '';
+  }
+
+  // WARP badge
+  if (s.warp) {
+    const badge = document.getElementById('warpBadge');
+    const text = document.getElementById('warpText');
+    if (s.warp.active) {
+      badge.className = 'warp-badge on';
+      text.textContent = `WARP: ON (${s.warp.colo || '?'} PoP)`;
+    } else {
+      badge.className = 'warp-badge off';
+      text.textContent = 'WARP: OFF';
+    }
+  }
+
+  // Build main content
+  if (!s.hops.length && !s.summary) return;
+
+  const main = document.getElementById('mainContent');
+  let html = '';
+
+  // KPI row
+  if (s.summary) {
+    const sm = s.summary;
+    html += `<div class="kpi-row">
+      <div class="kpi tip tip-down" data-tip="Percentage of successful TCP connections over the last ${sm.recent_window} probes. Below 99% may indicate network instability.">
+        <div class="label">Availability <span class="tip-icon">?</span></div>
+        <div class="value ${sm.availability >= 99 ? 'good' : sm.availability >= 95 ? 'warn' : 'bad'}">${sm.availability}%</div>
+        <div class="sub">${sm.total_probes} probes sent</div>
+      </div>
+      <div class="kpi tip tip-down" data-tip="TCP handshake round-trip time (SYN→SYN-ACK) to the destination. Measures true end-to-end latency from your PC.">
+        <div class="label">Current RTT <span class="tip-icon">?</span></div>
+        <div class="value ${latClass(sm.rtt_last)}">${sm.rtt_last != null ? sm.rtt_last + ' ms' : '—'}</div>
+        <div class="sub">avg ${sm.rtt_avg || '—'} ms</div>
+      </div>
+      <div class="kpi tip tip-down" data-tip="95th percentile latency — 95% of probes completed faster than this value. High P95 indicates intermittent spikes.">
+        <div class="label">P95 Latency <span class="tip-icon">?</span></div>
+        <div class="value ${latClass(sm.rtt_p95)}">${sm.rtt_p95 != null ? sm.rtt_p95 + ' ms' : '—'}</div>
+        <div class="sub">max ${sm.rtt_max || '—'} ms</div>
+      </div>
+      <div class="kpi tip tip-down" data-tip="Smoothed jitter using RFC 3550 EWMA: J = J + (|delta| - J) / 16. Represents variation in latency between consecutive probes. Lower is more stable.">
+        <div class="label">Jitter <span class="tip-icon">?</span></div>
+        <div class="value ${latClass(sm.jitter_avg, 10, 30, 80)}">${sm.jitter_avg != null ? sm.jitter_avg + ' ms' : '—'}</div>
+        <div class="sub">max ${sm.jitter_max || '—'} ms</div>
+      </div>
+      <div class="kpi tip tip-down" data-tip="Percentage of failed TCP connections over the recent window. Any loss above 0% warrants investigation.">
+        <div class="label">Packet Loss <span class="tip-icon">?</span></div>
+        <div class="value ${sm.loss_pct === 0 ? 'good' : sm.loss_pct < 2 ? 'warn' : 'bad'}">${sm.loss_pct}%</div>
+        <div class="sub">last ${sm.recent_window} probes</div>
+      </div>
+      ${sm.cf_rtt_avg != null ? `<div class="kpi tip tip-down" data-tip="TCP ping to 1.1.1.1:443 (Cloudflare anycast). Measures your PC to the nearest CF PoP. This may differ slightly from the PoP handling your tunnel.">
+        <div class="label">CF PoP RTT <span class="tip-icon">?</span></div>
+        <div class="value ${latClass(sm.cf_rtt_last)}">${sm.cf_rtt_last} ms</div>
+        <div class="sub">avg ${sm.cf_rtt_avg} ms</div>
+      </div>
+      <div class="kpi tip tip-down" data-tip="RFC 3550 EWMA jitter for the PC → CF PoP path. High jitter here points to local network or ISP instability.">
+        <div class="label">CF PoP Jitter <span class="tip-icon">?</span></div>
+        <div class="value ${latClass(sm.cf_jitter_last, 5, 15, 40)}">${sm.cf_jitter_last != null ? sm.cf_jitter_last + ' ms' : '—'}</div>
+        <div class="sub">avg ${sm.cf_jitter_avg != null ? sm.cf_jitter_avg : '—'} ms | max ${sm.cf_jitter_max != null ? sm.cf_jitter_max : '—'} ms</div>
+      </div>` : ''}
+    </div>`;
+  }
+
+  // Topology diagram
+  if (s.hops.length) {
+    html += `<div class="topology-card">
+      <h2>Network Path${s.warp && s.warp.active ? ' (via Cloudflare WARP → ' + (s.warp.colo || '?') + ' PoP)' : ''}</h2>
+      <div class="topo-container">${buildTopology(s)}</div>
+    </div>`;
+  }
+
+  // Segments + RTT chart row
+  html += '<div class="segments-row">';
+
+  // Segments panel
+  if (s.segments && s.segments.length) {
+    html += `<div class="segment-card"><h2>Path Segments${s.warp && s.warp.active ? ' (WARP Active)' : ''}</h2>`;
+    for (const seg of s.segments) {
+      const ms = seg.latency_ms;
+      const cls = seg.status === 'dead' ? 'bad' : latClass(ms);
+      const barW = ms != null ? Math.min(100, (ms / 300) * 100) : (seg.status === 'dead' ? 100 : 0);
+      const barColor = seg.status === 'dead' ? 'var(--dead)' :
+        ms < 50 ? 'var(--good)' : ms < 150 ? 'var(--ok)' : ms < 300 ? 'var(--warn)' : 'var(--bad)';
+
+      const jit = seg.jitter_ms;
+      const jitStr = jit != null ? jit + ' ms' : '—';
+      const jitCls = latClass(jit, 5, 15, 40);
+
+      let segTip = '';
+      if (seg.is_cf) segTip = 'Measured via TCP ping to 1.1.1.1:443 (Cloudflare anycast edge). Represents your local network + ISP path to the nearest CF PoP.';
+      else if (seg.estimated) segTip = 'Estimated as (PC → Destination) minus (PC → CF PoP). This is an approximation — not a direct measurement from the PoP.';
+      else if (seg.label.includes('Destination')) segTip = 'Measured via TCP handshake (SYN→SYN-ACK) to the target host:port. This is the true end-to-end latency from your PC.';
+      else if (seg.label.includes('Gateway')) segTip = 'Latency to your first network hop, typically your router or default gateway.';
+      else if (seg.status === 'dead') segTip = 'No response received from this point onward. Possible firewall, routing issue, or host is down.';
+
+      html += `<div class="seg-item">
+        <div class="seg-label">
+          ${seg.label}${seg.is_cf ? ' <span style="color:#f48120">&#9729;</span>' : ''}${segTip ? `<span class="tip" data-tip="${segTip}"><span class="tip-icon">?</span></span>` : ''}
+          <span class="seg-path">${seg.from} → ${seg.to}</span>
+        </div>
+        <div style="text-align:right;display:flex;gap:20px;align-items:flex-start">
+          <div>
+            <div style="font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px">Latency</div>
+            <div class="seg-value ${cls}">${ms != null ? ms + ' ms' : (seg.status === 'dead' ? 'DEAD' : '—')}</div>
+            <div class="seg-bar"><div class="seg-bar-fill" style="width:${barW}%;background:${barColor}"></div></div>
+          </div>
+          <div>
+            <div style="font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px">Jitter</div>
+            <div class="seg-value ${jitCls}">${jitStr}</div>
+          </div>
+        </div>
+      </div>`;
+    }
+    html += '</div>';
+  }
+
+  // RTT chart
+  if (s.tcp_pings && s.tcp_pings.length) {
+    chartData = s.tcp_pings.map(p => p.rtt_ms);
+    cfChartData = s.tcp_pings.map(p => p.cf_rtt_ms);
+    jitterChartData = s.tcp_pings.map(p => p.jitter_ms);
+    cfJitterChartData = s.tcp_pings.map(p => p.cf_jitter_ms);
+    const hasCf = cfChartData.some(v => v != null);
+    html += `<div class="chart-card" style="flex:1.5">
+      <h2>RTT Over Time (last ${chartData.length} probes)${hasCf ? ' — <span style="color:var(--accent)">Destination</span> vs <span style="color:#f48120">CF PoP</span>' : ''}</h2>
+      <canvas id="rttChart" class="chart-canvas"></canvas>
+    </div>`;
+  }
+
+  html += '</div>'; // close segments-row
+
+  // Jitter over time chart
+  if (s.tcp_pings && s.tcp_pings.length && jitterChartData.some(v => v != null)) {
+    const hasCfJ = cfJitterChartData.some(v => v != null);
+    html += `<div class="chart-card">
+      <h2>Jitter Over Time (last ${jitterChartData.length} probes)${hasCfJ ? ' — <span style="color:var(--accent)">Destination</span> vs <span style="color:#f48120">CF PoP</span>' : ''}</h2>
+      <canvas id="jitterChart" class="chart-canvas"></canvas>
+    </div>`;
+  }
+
+  // Hop table
+  if (s.hops.length) {
+    html += `<div class="topology-card">
+      <h2>Hop Details</h2>
+      <table class="hop-table">
+        <tr><th>#</th><th>Host</th><th>IP</th><th>RTT 1</th><th>RTT 2</th><th>RTT 3</th><th>Avg</th><th>Status</th></tr>`;
+    for (const h of s.hops) {
+      let rowClass = '';
+      if (h.is_cloudflare) rowClass = 'cf-row';
+      else if (h.loss) rowClass = 'dead-row';
+      else if (h.ip === s.dest_ip) rowClass = 'dest-row';
+
+      const rtts = h.rtts || [];
+      const badge = h.is_cloudflare ? '<span style="color:#f48120;font-weight:600"> CF</span>' :
+                    h.loss ? '<span style="color:var(--dead)">timeout</span>' :
+                    h.ip === s.dest_ip ? '<span style="color:var(--accent)">destination</span>' :
+                    `<span style="color:${latColor(h.avg_ms)}">${latLabel(h.avg_ms)}</span>`;
+
+      html += `<tr class="${rowClass}">
+        <td>${h.hop}</td>
+        <td>${h.hostname || (h.loss ? '* * *' : '—')}</td>
+        <td style="font-family:monospace;font-size:11px">${h.ip || '—'}</td>
+        <td>${rtts[0] != null ? rtts[0].toFixed(1) + ' ms' : '*'}</td>
+        <td>${rtts[1] != null ? rtts[1].toFixed(1) + ' ms' : '*'}</td>
+        <td>${rtts[2] != null ? rtts[2].toFixed(1) + ' ms' : '*'}</td>
+        <td style="font-weight:600;color:${latColor(h.avg_ms)}">${h.avg_ms != null ? h.avg_ms + ' ms' : '—'}</td>
+        <td>${badge}</td>
+      </tr>`;
+    }
+    html += '</table></div>';
+  }
+
+  // Interpretation panel (persists across re-renders)
+  if (interpretationHtml) {
+    html += interpretationHtml;
+  }
+
+  main.innerHTML = html;
+
+  // Draw charts after DOM update
+  if (chartData.length) requestAnimationFrame(drawChart);
+  if (jitterChartData.some(v => v != null)) requestAnimationFrame(drawJitterChart);
+}
+
+function buildTopology(s) {
+  let html = '';
+  const sm = s.summary || {};
+  const destRtt = sm.rtt_avg;
+  const cfRtt = sm.cf_rtt_avg;
+
+  // PC node
+  html += `<div class="topo-node">
+    <div class="icon pc">&#128187;</div>
+    <div class="node-label">Your PC</div>
+  </div>`;
+
+  const hops = s.hops;
+  // Show max ~12 hops, collapse middle if needed
+  let displayHops = [...hops];
+  if (displayHops.length > 14) {
+    displayHops = [...hops.slice(0, 5), {_collapsed: true, count: hops.length - 10}, ...hops.slice(-5)];
+  }
+
+  // Check if the last hop is already the destination
+  const lastHop = displayHops.length ? displayHops[displayHops.length - 1] : null;
+  const lastHopIsDest = lastHop && lastHop.ip === s.dest_ip && !lastHop.is_cloudflare;
+
+  for (let i = 0; i < displayHops.length; i++) {
+    const h = displayHops[i];
+
+    if (h._collapsed) {
+      html += `<div class="topo-edge">
+        <div class="edge-label" style="color:var(--dim)">...</div>
+        <div class="edge-line" style="border-top:2px dashed var(--card-border);background:none"></div>
+      </div>`;
+      html += `<div class="topo-node">
+        <div class="icon" style="border-style:dashed;font-size:11px">${h.count}</div>
+        <div class="node-label">hops</div>
+      </div>`;
+      continue;
+    }
+
+    // Edge
+    const delta = h.avg_ms;
+    const edgeCls = h.loss ? 'dead' : latClass(delta);
+    const edgeMs = h.loss ? 'timeout' : (delta != null ? delta + 'ms' : '?');
+
+    html += `<div class="topo-edge">
+      <div class="edge-label ${edgeCls}">${edgeMs}</div>
+      <div class="edge-line ${edgeCls}"></div>
+    </div>`;
+
+    // Node
+    let iconCls = h.loss ? 'dead' : (h.is_cloudflare ? 'cf' : '');
+    if (!iconCls && delta != null) {
+      iconCls = delta < 50 ? 'good' : delta < 150 ? '' : delta < 300 ? 'warn' : 'bad';
+    }
+    if (lastHopIsDest && i === displayHops.length - 1) iconCls = 'dest';
+
+    const emoji = h.loss ? '&#10060;' : h.is_cloudflare ? '&#9729;' : (lastHopIsDest && i === displayHops.length - 1) ? '&#127919;' : '&#128421;';
+    const label = h.is_cloudflare && s.warp && s.warp.colo
+      ? `CF ${s.warp.colo}`
+      : (h.hostname || h.ip || '* * *');
+
+    html += `<div class="topo-node">
+      <div class="icon ${iconCls}">${emoji}</div>
+      <div class="node-label">${truncate(label, 18)}</div>
+      ${h.ip ? `<div class="node-ip">${h.ip}</div>` : ''}
+    </div>`;
+  }
+
+  // Always add destination node if the last hop isn't already the destination
+  if (!lastHopIsDest && s.host) {
+    // Edge: CF/last hop → destination (use live RTT delta)
+    let tunnelMs = '?';
+    let tunnelCls = '';
+    if (destRtt != null && cfRtt != null) {
+      const delta = Math.max(0, destRtt - cfRtt);
+      tunnelMs = Math.round(delta) + 'ms';
+      tunnelCls = latClass(delta);
+    } else if (destRtt != null) {
+      tunnelMs = Math.round(destRtt) + 'ms';
+      tunnelCls = latClass(destRtt);
+    }
+
+    // Show tunnel indicator if going through CF
+    const hasCf = hops.some(h => h.is_cloudflare);
+    const edgeStyle = hasCf ? 'border-top:2px dashed;background:none;border-color:var(--accent)' : '';
+
+    html += `<div class="topo-edge">
+      <div class="edge-label ${tunnelCls}">${tunnelMs}${hasCf ? ' <span style="font-size:9px;color:var(--dim)">(tunnel)</span>' : ''}</div>
+      <div class="edge-line ${tunnelCls}" ${edgeStyle ? `style="${edgeStyle}"` : ''}></div>
+    </div>`;
+
+    // Destination node
+    const dRtt = destRtt != null ? Math.round(destRtt) : null;
+    const dCls = latClass(dRtt);
+    html += `<div class="topo-node">
+      <div class="icon dest">&#127919;</div>
+      <div class="node-label">${truncate(s.host, 18)}</div>
+      <div class="node-ip">${s.dest_ip || s.host}:${s.port}</div>
+      ${dRtt != null ? `<div class="node-ip" style="color:${latColor(dRtt)};font-weight:600">${dRtt}ms e2e</div>` : ''}
+    </div>`;
+  }
+
+  return html;
+}
+
+function drawChart() {
+  const canvas = document.getElementById('rttChart');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const rect = canvas.parentElement.getBoundingClientRect();
+  canvas.width = rect.width - 40;
+  canvas.height = 160;
+
+  const W = canvas.width, H = canvas.height;
+  const data = chartData;
+  const validData = data.filter(v => v != null);
+  if (!validData.length) return;
+
+  const allValid = [...validData, ...(cfChartData || []).filter(v => v != null)];
+  const maxVal = Math.max(...allValid, 100);
+  const pad = {top: 20, right: 10, bottom: 25, left: 50};
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Grid lines
+  ctx.strokeStyle = '#2a2a45';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.top + (plotH / 4) * i;
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(W - pad.right, y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#666680';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(Math.round(maxVal * (1 - i / 4)) + 'ms', pad.left - 6, y + 3);
+  }
+
+  // Threshold lines
+  const thresholds = [{val: 100, color: 'rgba(0,212,170,0.3)'}, {val: 200, color: 'rgba(255,184,0,0.3)'}, {val: 500, color: 'rgba(255,69,69,0.3)'}];
+  for (const t of thresholds) {
+    if (t.val < maxVal) {
+      const y = pad.top + plotH * (1 - t.val / maxVal);
+      ctx.strokeStyle = t.color;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(W - pad.right, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // RTT line
+  ctx.beginPath();
+  let started = false;
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] == null) continue;
+    const x = pad.left + (i / Math.max(1, data.length - 1)) * plotW;
+    const y = pad.top + plotH * (1 - data[i] / maxVal);
+    if (!started) { ctx.moveTo(x, y); started = true; }
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = '#00d4aa';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Fill area
+  if (started) {
+    const lastIdx = data.length - 1;
+    const lastX = pad.left + (lastIdx / Math.max(1, data.length - 1)) * plotW;
+    ctx.lineTo(lastX, pad.top + plotH);
+    // Find first valid point
+    for (let i = 0; i < data.length; i++) {
+      if (data[i] != null) {
+        ctx.lineTo(pad.left + (i / Math.max(1, data.length - 1)) * plotW, pad.top + plotH);
+        break;
+      }
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(0,212,170,0.08)';
+    ctx.fill();
+  }
+
+  // CF PoP RTT line (orange)
+  if (cfChartData && cfChartData.some(v => v != null)) {
+    ctx.beginPath();
+    let cfStarted = false;
+    for (let i = 0; i < cfChartData.length; i++) {
+      if (cfChartData[i] == null) continue;
+      const x = pad.left + (i / Math.max(1, data.length - 1)) * plotW;
+      const y = pad.top + plotH * (1 - cfChartData[i] / maxVal);
+      if (!cfStarted) { ctx.moveTo(x, y); cfStarted = true; }
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = '#f48120';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Red dots for nulls (dropped)
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] == null) {
+      const x = pad.left + (i / Math.max(1, data.length - 1)) * plotW;
+      ctx.beginPath();
+      ctx.arc(x, pad.top + plotH, 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff4545';
+      ctx.fill();
+    }
+  }
+}
+
+function drawJitterChart() {
+  const canvas = document.getElementById('jitterChart');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const rect = canvas.parentElement.getBoundingClientRect();
+  canvas.width = rect.width - 40;
+  canvas.height = 160;
+
+  const W = canvas.width, H = canvas.height;
+  const data = jitterChartData;
+  const cfData = cfJitterChartData;
+  const validData = data.filter(v => v != null);
+  if (!validData.length) return;
+
+  const allValid = [...validData, ...(cfData || []).filter(v => v != null)];
+  const maxVal = Math.max(...allValid, 20);
+  const pad = {top: 20, right: 10, bottom: 25, left: 50};
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Grid lines
+  ctx.strokeStyle = '#2a2a45';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.top + (plotH / 4) * i;
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(W - pad.right, y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#666680';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(Math.round(maxVal * (1 - i / 4)) + 'ms', pad.left - 6, y + 3);
+  }
+
+  // Threshold lines for jitter
+  const thresholds = [{val: 10, color: 'rgba(0,212,170,0.3)'}, {val: 30, color: 'rgba(255,184,0,0.3)'}, {val: 80, color: 'rgba(255,69,69,0.3)'}];
+  for (const t of thresholds) {
+    if (t.val < maxVal) {
+      const y = pad.top + plotH * (1 - t.val / maxVal);
+      ctx.strokeStyle = t.color;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(W - pad.right, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // Destination jitter line (teal)
+  ctx.beginPath();
+  let started = false;
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] == null) continue;
+    const x = pad.left + (i / Math.max(1, data.length - 1)) * plotW;
+    const y = pad.top + plotH * (1 - data[i] / maxVal);
+    if (!started) { ctx.moveTo(x, y); started = true; }
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = '#00d4aa';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Fill area
+  if (started) {
+    const lastIdx = data.length - 1;
+    const lastX = pad.left + (lastIdx / Math.max(1, data.length - 1)) * plotW;
+    ctx.lineTo(lastX, pad.top + plotH);
+    for (let i = 0; i < data.length; i++) {
+      if (data[i] != null) {
+        ctx.lineTo(pad.left + (i / Math.max(1, data.length - 1)) * plotW, pad.top + plotH);
+        break;
+      }
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(0,212,170,0.08)';
+    ctx.fill();
+  }
+
+  // CF PoP jitter line (orange, dashed)
+  if (cfData && cfData.some(v => v != null)) {
+    ctx.beginPath();
+    let cfStarted = false;
+    for (let i = 0; i < cfData.length; i++) {
+      if (cfData[i] == null) continue;
+      const x = pad.left + (i / Math.max(1, data.length - 1)) * plotW;
+      const y = pad.top + plotH * (1 - cfData[i] / maxVal);
+      if (!cfStarted) { ctx.moveTo(x, y); cfStarted = true; }
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = '#f48120';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+function latClass(ms, t1, t2, t3) {
+  t1 = t1 || 50; t2 = t2 || 150; t3 = t3 || 300;
+  if (ms == null) return '';
+  if (ms < t1) return 'good';
+  if (ms < t2) return 'ok';
+  if (ms < t3) return 'warn';
+  return 'bad';
+}
+
+function latColor(ms) {
+  if (ms == null) return 'var(--dim)';
+  if (ms < 50) return 'var(--good)';
+  if (ms < 150) return 'var(--ok)';
+  if (ms < 300) return 'var(--warn)';
+  return 'var(--bad)';
+}
+
+function latLabel(ms) {
+  if (ms == null) return '—';
+  if (ms < 50) return 'good';
+  if (ms < 150) return 'ok';
+  if (ms < 300) return 'elevated';
+  return 'high';
+}
+
+function truncate(s, n) {
+  return s.length > n ? s.slice(0, n - 1) + '...' : s;
+}
+
+// ── Methodology ─────────────────────────────────────────────────
+function showMethodology() {
+  document.getElementById('methodModal').style.display = 'flex';
+}
+
+function exportCSV() {
+  window.location.href = '/api/scan/export';
+}
+
+function exportReport() {
+  window.location.href = '/api/scan/report';
+}
+
+function showReadme() {
+  document.getElementById('readmeModal').style.display = 'flex';
+}
+
+// ── Interpret functions ──────────────────────────────────────────
+function requestInterpret() {
+  if (savedApiKey) {
+    doInterpret(savedApiKey);
+  } else {
+    document.getElementById('apiKeyModal').style.display = 'flex';
+    document.getElementById('apiKeyInput').focus();
+  }
+}
+
+function closeApiKeyModal() {
+  document.getElementById('apiKeyModal').style.display = 'none';
+}
+
+function submitInterpret() {
+  const key = document.getElementById('apiKeyInput').value.trim();
+  if (!key) { alert('Please enter an API key'); return; }
+  savedApiKey = key;
+  closeApiKeyModal();
+  doInterpret(key);
+}
+
+function doInterpret(apiKey) {
+  const btn = document.getElementById('interpretBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner"></div> Interpreting...';
+
+  // Show modal immediately with loading state
+  const modal = document.getElementById('interpretModal');
+  const content = document.getElementById('interpretContent');
+  content.innerHTML = '<div style="text-align:center;padding:40px;color:var(--dim)"><div class="spinner" style="width:24px;height:24px;margin:0 auto 12px"></div>Analyzing network data with Claude...</div>';
+  modal.style.display = 'flex';
+
+  fetch('/api/interpret', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({api_key: apiKey}),
+  })
+  .then(r => r.json())
+  .then(data => {
+    btn.disabled = false;
+    btn.innerHTML = '&#9733; Interpret with AI';
+    if (data.error) {
+      content.innerHTML = `<div style="color:var(--bad);padding:20px"><strong>Error:</strong> ${data.error}</div>`;
+      if (data.error.includes('api_key') || data.error.includes('API key') || data.error.includes('401') || data.error.includes('invalid')) {
+        savedApiKey = '';
+      }
+      return;
+    }
+    // Convert markdown to HTML
+    let text = data.interpretation || '';
+    text = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    text = text.replace(/^### (.+)$/gm, '<h4 style="color:var(--accent);margin:14px 0 6px">$1</h4>');
+    text = text.replace(/^## (.+)$/gm, '<h4 style="color:var(--accent);margin:14px 0 6px">$1</h4>');
+    text = text.replace(/^- (.+)$/gm, '<li>$1</li>');
+    text = text.replace(/^(\d+)\. (.+)$/gm, '<li><strong>$1.</strong> $2</li>');
+    text = text.replace(/(<li>[\s\S]*?<\/li>(\n)?)+/g, '<ul>$&</ul>');
+    text = text.replace(/\n\n/g, '</p><p>');
+    text = text.replace(/\n/g, '<br>');
+    text = '<p>' + text + '</p>';
+    content.innerHTML = text;
+
+    // Also store for inline display
+    interpretationHtml = `<div class="interpret-card">
+      <h2>&#9733; AI Interpretation</h2>
+      <div class="interpret-content">${text}</div>
+    </div>`;
+    pollStatus();
+  })
+  .catch(e => {
+    btn.disabled = false;
+    btn.innerHTML = '&#9733; Interpret with AI';
+    content.innerHTML = `<div style="color:var(--bad);padding:20px"><strong>Request failed:</strong> ${e}</div>`;
+  });
+}
+
+function closeInterpretModal() {
+  document.getElementById('interpretModal').style.display = 'none';
+}
+
+// Check WARP on load
+fetch('/api/warp').then(r => r.json()).then(w => {
+  const badge = document.getElementById('warpBadge');
+  const text = document.getElementById('warpText');
+  if (w.active) {
+    badge.className = 'warp-badge on';
+    text.textContent = `WARP: ON (${w.colo || '?'} PoP)`;
+  } else {
+    badge.className = 'warp-badge off';
+    text.textContent = 'WARP: OFF';
+  }
+});
+</script>
+</body>
+</html>
